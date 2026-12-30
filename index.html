@@ -80,6 +80,7 @@ body {
   border-radius: 14px;
   padding: 16px;
   transition: .2s;
+  position: relative;
 }
 .match-card:hover { background: var(--card-hover); border-color: var(--accent); }
 
@@ -132,8 +133,12 @@ body {
 }
 .channels-count { color: var(--accent); font-weight: 700; }
 
+/* ===== أزرار الكارت ===== */
+.card-actions {
+  display: flex; gap: 8px; margin-top: 12px;
+}
 .watch-btn {
-  width: 100%; margin-top: 12px;
+  flex: 1;
   background: var(--accent); color: #000;
   border: none; padding: 10px;
   border-radius: 8px; font-weight: 700;
@@ -142,6 +147,17 @@ body {
 }
 .watch-btn:hover:not(:disabled) { filter: brightness(1.1); }
 .watch-btn:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; }
+
+.copy-link-btn {
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border);
+  padding: 10px 12px; border-radius: 8px;
+  cursor: pointer; font-size: 14px;
+  font-family: inherit; transition: .2s;
+  white-space: nowrap;
+}
+.copy-link-btn:hover { border-color: var(--accent); color: var(--accent); }
+.copy-link-btn.copied { background: var(--accent); color: #000; border-color: var(--accent); }
 
 /* ===== Modal ===== */
 .modal {
@@ -171,8 +187,13 @@ body {
   padding-left: 44px; padding-right: 8px;
 }
 
+/* ===== صف القنوات + زرار النسخ ===== */
+.channels-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 14px; flex-wrap: wrap;
+}
 .channels {
-  display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;
+  display: flex; gap: 8px; flex-wrap: wrap; flex: 1;
 }
 .channel-btn {
   background: var(--bg); border: 1px solid var(--border);
@@ -186,6 +207,18 @@ body {
   background: rgba(0,224,122,.08);
 }
 .channel-btn small { color: var(--muted); }
+
+.modal-copy-btn {
+  background: var(--accent); color: #000;
+  border: none; padding: 8px 14px;
+  border-radius: 8px; cursor: pointer;
+  font-size: 13px; font-weight: 700;
+  font-family: inherit; transition: .2s;
+  display: flex; align-items: center; gap: 6px;
+  white-space: nowrap;
+}
+.modal-copy-btn:hover { filter: brightness(1.1); }
+.modal-copy-btn.copied { background: #fff; color: #000; }
 
 .player-box {
   position: relative; width: 100%; padding-bottom: 56.25%;
@@ -214,6 +247,26 @@ body {
 }
 .empty-state .icon { font-size: 48px; margin-bottom: 12px; display: block; }
 
+/* ===== Toast ===== */
+.toast {
+  position: fixed; bottom: 24px; left: 50%;
+  transform: translateX(-50%) translateY(80px);
+  background: var(--accent); color: #000;
+  padding: 12px 22px; border-radius: 10px;
+  font-weight: 700; font-size: 14px;
+  box-shadow: 0 8px 24px rgba(0,224,122,.35);
+  z-index: 2000; opacity: 0;
+  transition: all .3s cubic-bezier(.4,0,.2,1);
+  pointer-events: none;
+  font-family: inherit;
+  white-space: nowrap;
+}
+.toast.show {
+  transform: translateX(-50%) translateY(0);
+  opacity: 1;
+}
+.toast.error { background: var(--accent2); color: #fff; box-shadow: 0 8px 24px rgba(255,61,90,.35); }
+
 /* ===== Responsive ===== */
 @media (max-width: 640px) {
   .header-inner { height: auto; padding: 10px 0; }
@@ -222,6 +275,8 @@ body {
   .grid { grid-template-columns: 1fr; }
   .team img { width: 40px; height: 40px; }
   .score { font-size: 18px; }
+  .channels-bar { flex-direction: column; align-items: stretch; }
+  .modal-copy-btn { width: 100%; justify-content: center; }
 }
 </style>
 </head>
@@ -250,17 +305,26 @@ body {
   <div class="modal-content">
     <button class="close-btn" id="closeModal">✕</button>
     <h2 id="modalTitle">المباراة</h2>
-    <div id="modalChannels" class="channels"></div>
+
+    <div class="channels-bar">
+      <div id="modalChannels" class="channels"></div>
+      <button class="modal-copy-btn" id="modalCopyBtn" title="نسخ رابط البث الحالي">
+        📋 نسخ رابط البث
+      </button>
+    </div>
+
     <div id="playerBox" class="player-box">
       <div class="loading-spinner">جاري تحميل المشغل...</div>
     </div>
   </div>
 </div>
 
+<!-- Toast -->
+<div id="toast" class="toast"></div>
+
 <script>
 /* ============================================================
    MATCHORA API — Free, No Key, JSON, CORS Open
-   Base: https://matchora.st
    ============================================================ */
 const API_BASE = 'https://matchora.st';
 const BACKUP_HOSTS = [
@@ -280,7 +344,7 @@ const BACKUP_HOSTS = [
 /* ===== State ===== */
 let currentView = 'live';
 let autoRefreshTimer = null;
-let currentEmbedPath = null;
+let currentEmbedUrl = null;   // الرابط الكامل الحالي للبث
 
 /* ===== DOM ===== */
 const $ = (sel) => document.querySelector(sel);
@@ -291,6 +355,8 @@ const modal = $('#playerModal');
 const modalTitle = $('#modalTitle');
 const modalChannels = $('#modalChannels');
 const playerBox = $('#playerBox');
+const modalCopyBtn = $('#modalCopyBtn');
+const toastEl = $('#toast');
 
 /* ===== Helpers ===== */
 function setStatus(text, isError = false, loading = false) {
@@ -300,28 +366,72 @@ function setStatus(text, isError = false, loading = false) {
 
 function formatTime(unix) {
   if (!unix) return '--:--';
-  const d = new Date(unix * 1000);
-  return d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  return new Date(unix * 1000).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
 }
 
 function formatDate(unix) {
   if (!unix) return '';
-  const d = new Date(unix * 1000);
-  return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+  return new Date(unix * 1000).toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
 }
 
 function todayISO() {
   const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
 
 async function apiGet(path) {
   const res = await fetch(API_BASE + path, { cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
+}
+
+/* ===== Toast ===== */
+let toastTimer;
+function showToast(msg, isError = false) {
+  clearTimeout(toastTimer);
+  toastEl.textContent = msg;
+  toastEl.className = 'toast' + (isError ? ' error' : '');
+  toastEl.classList.add('show');
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+/* ===== Copy Helper (يدعم الموبايل والـ HTTPS) ===== */
+async function copyText(text, btnEl = null) {
+  if (!text) { showToast('❌ لا يوجد رابط للنسخ', true); return false; }
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      // Fallback للـ HTTP / المتصفحات القديمة
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.top = '-9999px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if (!ok) throw new Error('execCommand failed');
+    }
+    showToast('✅ تم نسخ الرابط بنجاح');
+    if (btnEl) {
+      const original = btnEl.dataset.originalHtml || btnEl.innerHTML;
+      btnEl.dataset.originalHtml = original;
+      btnEl.classList.add('copied');
+      btnEl.innerHTML = '✅ تم النسخ';
+      setTimeout(() => {
+        btnEl.classList.remove('copied');
+        btnEl.innerHTML = original;
+      }, 1600);
+    }
+    return true;
+  } catch (err) {
+    console.error('Copy failed:', err);
+    showToast('❌ فشل النسخ — انسخ يدوياً: ' + text, true);
+    return false;
+  }
 }
 
 /* ===== Render Match Card ===== */
@@ -335,13 +445,9 @@ function renderMatchCard(m, type = 'schedule') {
   let scoreHtml;
   if (type === 'replay') {
     scoreHtml = `<div class="score">↺</div>`;
-  } else if (isLive && (m.home_score !== undefined || m.score)) {
+  } else if ((isLive || isFinished) && (m.home_score !== undefined || m.score)) {
     const hs = m.home_score ?? m.score?.home ?? '-';
     const as = m.away_score ?? m.score?.away ?? '-';
-    scoreHtml = `<div class="score">${hs} - ${as}</div>`;
-  } else if (isFinished) {
-    const hs = m.home_score ?? '-';
-    const as = m.away_score ?? '-';
     scoreHtml = `<div class="score">${hs} - ${as}</div>`;
   } else {
     scoreHtml = `<div class="vs">VS</div>`;
@@ -349,6 +455,11 @@ function renderMatchCard(m, type = 'schedule') {
 
   const minuteBadge = isLive && m.minute ? `<span class="badge-live">⏱ ${m.minute}'</span>` : '';
   const liveBadge = isLive ? `<span class="badge-live">● مباشر</span>` : minuteBadge;
+
+  // الرابط الذي سيتم نسخه من الكارت
+  const embedUrl = type === 'replay'
+    ? `${API_BASE}/embed/replay/${m.id}`
+    : (m.embed_url || `${API_BASE}/embed/match/${m.id}`);
 
   const card = document.createElement('div');
   card.className = 'match-card';
@@ -372,15 +483,28 @@ function renderMatchCard(m, type = 'schedule') {
       <span>🕒 ${formatTime(m.kickoff)} · ${formatDate(m.kickoff)}</span>
       <span class="channels-count">📺 ${m.channel_count || (m.channels?.length || 0)} قناة</span>
     </div>
-    <button class="watch-btn" ${hasChannels ? '' : 'disabled'}>
-      ${hasChannels ? (type === 'replay' ? '▶ مشاهدة الإعادة' : '▶ مشاهدة المباراة') : 'لا توجد قنوات'}
-    </button>
+    <div class="card-actions">
+      <button class="watch-btn" ${hasChannels ? '' : 'disabled'}>
+        ${hasChannels ? (type === 'replay' ? '▶ مشاهدة الإعادة' : '▶ مشاهدة') : 'لا توجد قنوات'}
+      </button>
+      <button class="copy-link-btn" data-url="${embedUrl}" title="نسخ رابط الـ embed">
+        📋 نسخ
+      </button>
+    </div>
   `;
 
-  const btn = card.querySelector('.watch-btn');
+  const watchBtn = card.querySelector('.watch-btn');
   if (hasChannels) {
-    btn.addEventListener('click', () => openMatch(m, type));
+    watchBtn.addEventListener('click', () => openMatch(m, type));
   }
+
+  // زرار النسخ على الكارت
+  const copyBtn = card.querySelector('.copy-link-btn');
+  copyBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    copyText(copyBtn.dataset.url, copyBtn);
+  });
+
   return card;
 }
 
@@ -422,7 +546,7 @@ async function loadSchedule() {
       return;
     }
     list.forEach(m => matchesEl.appendChild(renderMatchCard(m, 'schedule')));
-    setStatus(`📅 ${list.length} مباراة اليوم (${formatDate(Date.now() / 1000)})`);
+    setStatus(`📅 ${list.length} مباراة اليوم`);
     scheduleAutoRefresh(60000);
   } catch (e) {
     setStatus('❌ فشل تحميل الجدول: ' + e.message, true);
@@ -484,11 +608,12 @@ function scheduleAutoRefresh(ms) {
 async function openMatch(m, type = 'schedule') {
   modalTitle.textContent = `${m.home || ''} vs ${m.away || ''}`;
   modalChannels.innerHTML = '';
+  modalCopyBtn.disabled = true;
+  currentEmbedUrl = null;
   playerBox.innerHTML = `<div class="loading-spinner">جاري تحميل القنوات...</div>`;
   modal.classList.remove('hidden');
 
   try {
-    // For replays, fetch replay details; for matches, fetch event details
     let detail;
     if (type === 'replay') {
       detail = await apiGet(`/api/v1/replays/${m.id}`);
@@ -501,7 +626,6 @@ async function openMatch(m, type = 'schedule') {
       ? `${API_BASE}/embed/replay/${m.id}`
       : `${API_BASE}/embed/match/${m.id}`);
 
-    // Build channel buttons
     if (channels.length) {
       channels.forEach((ch, idx) => {
         const btn = document.createElement('button');
@@ -514,10 +638,9 @@ async function openMatch(m, type = 'schedule') {
         });
         modalChannels.appendChild(btn);
       });
-      // Load first channel
       loadPlayer(embedBase, channels[0].id, type);
     } else {
-      modalChannels.innerHTML = `<span style="color:var(--muted);font-size:13px">لا توجد قنوات متاحة لهذه المباراة</span>`;
+      modalChannels.innerHTML = `<span style="color:var(--muted);font-size:13px">لا توجد قنوات متاحة</span>`;
       playerBox.innerHTML = `<div class="loading-spinner">لا توجد قنوات</div>`;
     }
   } catch (e) {
@@ -526,27 +649,29 @@ async function openMatch(m, type = 'schedule') {
   }
 }
 
-/* ===== Load Player iframe (with backup domain logic) ===== */
+/* ===== Load Player iframe ===== */
 function loadPlayer(embedBase, channelId, type) {
   playerBox.innerHTML = `<div class="loading-spinner">جاري تحميل البث...</div>`;
 
-  // Build embed path
   let path;
   if (type === 'replay') {
     path = `/embed/replay/${embedBase.split('/').pop()}`;
   } else {
-    // embedBase = https://matchora.st/embed/match/2494178
-    const url = new URL(embedBase);
-    path = url.pathname;
+    try {
+      path = new URL(embedBase).pathname;
+    } catch {
+      path = `/embed/match/${embedBase.split('/').pop()}`;
+    }
   }
 
-  // Add channel param
   const finalPath = channelId ? `${path}?ch=${channelId}` : path;
-  currentEmbedPath = finalPath;
+  currentEmbedUrl = API_BASE + finalPath;   // نحفظه عشان زرار النسخ
 
-  // Use backup domain logic: try matchora.st first, fallback to backups
+  // تمكين زرار النسخ
+  modalCopyBtn.disabled = false;
+
   const iframe = document.createElement('iframe');
-  iframe.src = API_BASE + finalPath;
+  iframe.src = currentEmbedUrl;
   iframe.width = '100%';
   iframe.height = '100%';
   iframe.setAttribute('frameborder', '0');
@@ -555,15 +680,14 @@ function loadPlayer(embedBase, channelId, type) {
   iframe.setAttribute('referrerpolicy', 'no-referrer');
 
   iframe.onload = () => {
-    // Iframe loaded — clear spinner if still visible
     const spinner = playerBox.querySelector('.loading-spinner');
     if (spinner) spinner.remove();
   };
 
   iframe.onerror = () => {
-    // Fallback to backup host
     const backup = BACKUP_HOSTS[1] || API_BASE;
     iframe.src = backup + finalPath;
+    currentEmbedUrl = backup + finalPath;
   };
 
   playerBox.innerHTML = '';
@@ -575,14 +699,13 @@ function closeModal() {
   modal.classList.add('hidden');
   playerBox.innerHTML = '';
   modalChannels.innerHTML = '';
-  currentEmbedPath = null;
+  currentEmbedUrl = null;
+  modalCopyBtn.disabled = true;
 }
 
 /* ===== View Switching ===== */
 function loadCurrentView(silent = false) {
-  if (!silent) {
-    matchesEl.innerHTML = '';
-  }
+  if (!silent) matchesEl.innerHTML = '';
   switch (currentView) {
     case 'live': return loadLive();
     case 'schedule': return loadSchedule();
@@ -611,11 +734,14 @@ refreshBtn.addEventListener('click', () => {
 });
 
 $('#closeModal').addEventListener('click', closeModal);
-modal.addEventListener('click', (e) => {
-  if (e.target === modal) closeModal();
-});
+modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
+});
+
+// ✨ زرار النسخ داخل نافذة المشغل
+modalCopyBtn.addEventListener('click', () => {
+  copyText(currentEmbedUrl, modalCopyBtn);
 });
 
 /* ===== Init ===== */
