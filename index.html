@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>مباريات اليوم — بث مباشر</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+
+:root {
+  --bg: #0b0f17;
+  --card: #141b26;
+  --card-hover: #1c2534;
+  --accent: #00e07a;
+  --accent2: #ff3d5a;
+  --text: #e8edf5;
+  --muted: #7c8aa0;
+  --border: #243040;
+}
+
+body {
+  font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+}
+
+.container { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+
+/* ===== Header ===== */
+.header {
+  background: #0e141d;
+  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 100;
+}
+.header-inner {
+  display: flex; align-items: center; gap: 16px;
+  height: 64px; flex-wrap: wrap;
+}
+.logo { font-size: 20px; font-weight: 800; color: var(--text); text-decoration: none; white-space: nowrap; }
+.logo span { color: var(--accent); }
+.tabs { display: flex; gap: 8px; flex: 1; flex-wrap: wrap; }
+.tab {
+  background: transparent; border: 1px solid var(--border);
+  color: var(--muted); padding: 8px 14px; border-radius: 8px;
+  cursor: pointer; font-size: 14px; transition: .2s; font-family: inherit;
+}
+.tab:hover { color: var(--text); border-color: var(--accent); }
+.tab.active { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 700; }
+.refresh-btn {
+  background: var(--card); border: 1px solid var(--border);
+  color: var(--text); width: 40px; height: 40px;
+  border-radius: 8px; cursor: pointer; font-size: 16px;
+  transition: .2s;
+}
+.refresh-btn:hover { background: var(--card-hover); }
+.refresh-btn.spinning { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ===== Status ===== */
+.status { text-align: center; padding: 16px; color: var(--muted); font-size: 14px; }
+.status.error { color: var(--accent2); }
+.status.loading::after {
+  content: ''; display: inline-block; width: 14px; height: 14px;
+  border: 2px solid var(--muted); border-top-color: var(--accent);
+  border-radius: 50%; margin-right: 8px; vertical-align: middle;
+  animation: spin .8s linear infinite;
+}
+
+/* ===== Grid ===== */
+.grid {
+  display: grid; gap: 16px; padding: 8px 0 40px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+
+/* ===== Match Card ===== */
+.match-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  transition: .2s;
+}
+.match-card:hover { background: var(--card-hover); border-color: var(--accent); }
+
+.match-league {
+  font-size: 12px; color: var(--muted);
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 8px;
+  gap: 8px;
+}
+.badge-live {
+  background: var(--accent2); color: #fff;
+  padding: 2px 8px; border-radius: 20px;
+  font-size: 11px; font-weight: 700;
+  animation: pulse 1.5s infinite;
+  white-space: nowrap;
+}
+@keyframes pulse { 50% { opacity: .5; } }
+
+.teams {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; margin: 14px 0;
+}
+.team {
+  display: flex; flex-direction: column; align-items: center;
+  gap: 8px; flex: 1; text-align: center;
+  min-width: 0;
+}
+.team img {
+  width: 48px; height: 48px; object-fit: contain;
+  background: #0b0f17; border-radius: 50%; padding: 4px;
+}
+.team-name {
+  font-size: 13px; font-weight: 600;
+  max-width: 100%; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.score {
+  font-size: 22px; font-weight: 800; color: var(--accent);
+  min-width: 70px; text-align: center;
+  white-space: nowrap;
+}
+.vs { font-size: 13px; color: var(--muted); font-weight: 700; }
+
+.match-meta {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 12px; color: var(--muted);
+  border-top: 1px solid var(--border);
+  padding-top: 10px; margin-top: 10px;
+  gap: 8px; flex-wrap: wrap;
+}
+.channels-count { color: var(--accent); font-weight: 700; }
+
+.watch-btn {
+  width: 100%; margin-top: 12px;
+  background: var(--accent); color: #000;
+  border: none; padding: 10px;
+  border-radius: 8px; font-weight: 700;
+  cursor: pointer; font-size: 14px;
+  font-family: inherit; transition: .2s;
+}
+.watch-btn:hover:not(:disabled) { filter: brightness(1.1); }
+.watch-btn:disabled { background: var(--border); color: var(--muted); cursor: not-allowed; }
+
+/* ===== Modal ===== */
+.modal {
+  position: fixed; inset: 0; background: rgba(0,0,0,.88);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 1000; padding: 16px;
+  animation: fadeIn .2s;
+}
+@keyframes fadeIn { from { opacity: 0; } }
+.modal.hidden { display: none; }
+.modal-content {
+  background: var(--card); border-radius: 16px;
+  padding: 20px; width: 100%; max-width: 900px;
+  max-height: 92vh; overflow-y: auto; position: relative;
+  border: 1px solid var(--border);
+}
+.close-btn {
+  position: absolute; top: 12px; left: 12px;
+  background: var(--border); color: var(--text);
+  border: none; width: 34px; height: 34px;
+  border-radius: 50%; cursor: pointer; font-size: 14px;
+  z-index: 10;
+}
+.close-btn:hover { background: var(--accent2); color: #fff; }
+.modal-content h2 {
+  font-size: 18px; margin-bottom: 14px;
+  padding-left: 44px; padding-right: 8px;
+}
+
+.channels {
+  display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;
+}
+.channel-btn {
+  background: var(--bg); border: 1px solid var(--border);
+  color: var(--text); padding: 8px 12px;
+  border-radius: 8px; cursor: pointer; font-size: 12px;
+  display: flex; align-items: center; gap: 6px;
+  font-family: inherit; transition: .2s;
+}
+.channel-btn:hover, .channel-btn.active {
+  border-color: var(--accent); color: var(--accent);
+  background: rgba(0,224,122,.08);
+}
+.channel-btn small { color: var(--muted); }
+
+.player-box {
+  position: relative; width: 100%; padding-bottom: 56.25%;
+  background: #000; border-radius: 12px; overflow: hidden;
+}
+.player-box iframe {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%; border: 0;
+}
+
+.loading-spinner {
+  display: flex; align-items: center; justify-content: center;
+  height: 200px; color: var(--muted); font-size: 14px;
+  gap: 10px;
+}
+.loading-spinner::before {
+  content: ''; width: 20px; height: 20px;
+  border: 3px solid var(--border); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin .8s linear infinite;
+}
+
+.empty-state {
+  grid-column: 1 / -1; text-align: center;
+  padding: 60px 20px; color: var(--muted);
+  font-size: 15px;
+}
+.empty-state .icon { font-size: 48px; margin-bottom: 12px; display: block; }
+
+/* ===== Responsive ===== */
+@media (max-width: 640px) {
+  .header-inner { height: auto; padding: 10px 0; }
+  .logo { font-size: 16px; }
+  .tab { font-size: 12px; padding: 6px 10px; }
+  .grid { grid-template-columns: 1fr; }
+  .team img { width: 40px; height: 40px; }
+  .score { font-size: 18px; }
+}
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="container header-inner">
+    <a href="#" class="logo">⚽ MATCHORA<span>.LIVE</span></a>
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-view="live">🔴 مباشر الآن</button>
+      <button class="tab" data-view="schedule">📅 مباريات اليوم</button>
+      <button class="tab" data-view="watchable">📺 قابلة للمشاهدة</button>
+      <button class="tab" data-view="replays">🎬 الإعادات</button>
+    </nav>
+    <button id="refreshBtn" class="refresh-btn" title="تحديث">🔄</button>
+  </div>
+</header>
+
+<main class="container">
+  <div id="status" class="status"></div>
+  <section id="matches" class="grid"></section>
+</main>
+
+<!-- Modal Player -->
+<div id="playerModal" class="modal hidden">
+  <div class="modal-content">
+    <button class="close-btn" id="closeModal">✕</button>
+    <h2 id="modalTitle">المباراة</h2>
+    <div id="modalChannels" class="channels"></div>
+    <div id="playerBox" class="player-box">
+      <div class="loading-spinner">جاري تحميل المشغل...</div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   MATCHORA API — Free, No Key, JSON, CORS Open
+   Base: https://matchora.st
+   ============================================================ */
+const API_BASE = 'https://matchora.st';
+const BACKUP_HOSTS = [
+  'https://matchora.st',
+  'https://matchora.pro',
+  'https://matchora.link',
+  'https://matchora.cyou',
+  'https://pecufa.cyou',
+  'https://donani.cyou',
+  'https://r1.zocatuc.cyou',
+  'https://r2.zocatuc.cyou',
+  'https://r3.zocatuc.cyou',
+  'https://r4.zocatuc.cyou',
+  'https://r5.zocatuc.cyou'
+];
+
+/* ===== State ===== */
+let currentView = 'live';
+let autoRefreshTimer = null;
+let currentEmbedPath = null;
+
+/* ===== DOM ===== */
+const $ = (sel) => document.querySelector(sel);
+const statusEl = $('#status');
+const matchesEl = $('#matches');
+const refreshBtn = $('#refreshBtn');
+const modal = $('#playerModal');
+const modalTitle = $('#modalTitle');
+const modalChannels = $('#modalChannels');
+const playerBox = $('#playerBox');
+
+/* ===== Helpers ===== */
+function setStatus(text, isError = false, loading = false) {
+  statusEl.textContent = text;
+  statusEl.className = 'status' + (isError ? ' error' : '') + (loading ? ' loading' : '');
+}
+
+function formatTime(unix) {
+  if (!unix) return '--:--';
+  const d = new Date(unix * 1000);
+  return d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+}
+
+function formatDate(unix) {
+  if (!unix) return '';
+  const d = new Date(unix * 1000);
+  return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' });
+}
+
+function todayISO() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+async function apiGet(path) {
+  const res = await fetch(API_BASE + path, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+/* ===== Render Match Card ===== */
+function renderMatchCard(m, type = 'schedule') {
+  const isLive = m.live === true;
+  const isFinished = m.finished === true;
+  const hasChannels = (m.channel_count > 0) || (m.channels && m.channels.length > 0);
+  const homeBadge = m.home_badge || '';
+  const awayBadge = m.away_badge || '';
+
+  let scoreHtml;
+  if (type === 'replay') {
+    scoreHtml = `<div class="score">↺</div>`;
+  } else if (isLive && (m.home_score !== undefined || m.score)) {
+    const hs = m.home_score ?? m.score?.home ?? '-';
+    const as = m.away_score ?? m.score?.away ?? '-';
+    scoreHtml = `<div class="score">${hs} - ${as}</div>`;
+  } else if (isFinished) {
+    const hs = m.home_score ?? '-';
+    const as = m.away_score ?? '-';
+    scoreHtml = `<div class="score">${hs} - ${as}</div>`;
+  } else {
+    scoreHtml = `<div class="vs">VS</div>`;
+  }
+
+  const minuteBadge = isLive && m.minute ? `<span class="badge-live">⏱ ${m.minute}'</span>` : '';
+  const liveBadge = isLive ? `<span class="badge-live">● مباشر</span>` : minuteBadge;
+
+  const card = document.createElement('div');
+  card.className = 'match-card';
+  card.innerHTML = `
+    <div class="match-league">
+      <span>${m.league || m.sport || '—'}</span>
+      ${liveBadge}
+    </div>
+    <div class="teams">
+      <div class="team">
+        ${homeBadge ? `<img src="${homeBadge}" alt="" onerror="this.style.display='none'">` : ''}
+        <div class="team-name">${m.home || '—'}</div>
+      </div>
+      ${scoreHtml}
+      <div class="team">
+        ${awayBadge ? `<img src="${awayBadge}" alt="" onerror="this.style.display='none'">` : ''}
+        <div class="team-name">${m.away || '—'}</div>
+      </div>
+    </div>
+    <div class="match-meta">
+      <span>🕒 ${formatTime(m.kickoff)} · ${formatDate(m.kickoff)}</span>
+      <span class="channels-count">📺 ${m.channel_count || (m.channels?.length || 0)} قناة</span>
+    </div>
+    <button class="watch-btn" ${hasChannels ? '' : 'disabled'}>
+      ${hasChannels ? (type === 'replay' ? '▶ مشاهدة الإعادة' : '▶ مشاهدة المباراة') : 'لا توجد قنوات'}
+    </button>
+  `;
+
+  const btn = card.querySelector('.watch-btn');
+  if (hasChannels) {
+    btn.addEventListener('click', () => openMatch(m, type));
+  }
+  return card;
+}
+
+/* ===== Render Empty ===== */
+function renderEmpty(msg, icon = '📭') {
+  matchesEl.innerHTML = `<div class="empty-state"><span class="icon">${icon}</span>${msg}</div>`;
+}
+
+/* ===== Load Views ===== */
+async function loadLive() {
+  setStatus('جاري تحميل المباريات المباشرة...', false, true);
+  try {
+    const data = await apiGet('/api/v1/live');
+    const list = Array.isArray(data) ? data : (data.events || data.matches || data.data || []);
+    matchesEl.innerHTML = '';
+    if (!list.length) {
+      renderEmpty('لا توجد مباريات مباشرة الآن', '🔴');
+      setStatus('لا توجد مباريات مباشرة حالياً');
+      return;
+    }
+    list.forEach(m => matchesEl.appendChild(renderMatchCard(m, 'schedule')));
+    setStatus(`🔴 ${list.length} مباراة مباشرة الآن — يتم التحديث تلقائياً كل 30 ثانية`);
+    scheduleAutoRefresh(30000);
+  } catch (e) {
+    setStatus('❌ فشل تحميل المباريات المباشرة: ' + e.message, true);
+    renderEmpty('تعذر تحميل البيانات', '⚠️');
+  }
+}
+
+async function loadSchedule() {
+  setStatus('جاري تحميل جدول مباريات اليوم...', false, true);
+  try {
+    const data = await apiGet(`/api/v1/schedule?date=${todayISO()}`);
+    const list = Array.isArray(data) ? data : (data.events || data.matches || data.data || []);
+    matchesEl.innerHTML = '';
+    if (!list.length) {
+      renderEmpty('لا توجد مباريات اليوم', '📅');
+      setStatus('لا توجد مباريات في هذا اليوم');
+      return;
+    }
+    list.forEach(m => matchesEl.appendChild(renderMatchCard(m, 'schedule')));
+    setStatus(`📅 ${list.length} مباراة اليوم (${formatDate(Date.now() / 1000)})`);
+    scheduleAutoRefresh(60000);
+  } catch (e) {
+    setStatus('❌ فشل تحميل الجدول: ' + e.message, true);
+    renderEmpty('تعذر تحميل البيانات', '⚠️');
+  }
+}
+
+async function loadWatchable() {
+  setStatus('جاري تحميل المباريات القابلة للمشاهدة...', false, true);
+  try {
+    const data = await apiGet('/api/v1/schedule?watchable=1');
+    const list = Array.isArray(data) ? data : (data.events || data.matches || data.data || []);
+    matchesEl.innerHTML = '';
+    if (!list.length) {
+      renderEmpty('لا توجد مباريات بقنوات متاحة', '📺');
+      setStatus('لا توجد مباريات قابلة للمشاهدة حالياً');
+      return;
+    }
+    list.forEach(m => matchesEl.appendChild(renderMatchCard(m, 'schedule')));
+    setStatus(`📺 ${list.length} مباراة قابلة للمشاهدة`);
+    scheduleAutoRefresh(60000);
+  } catch (e) {
+    setStatus('❌ فشل تحميل القائمة: ' + e.message, true);
+    renderEmpty('تعذر تحميل البيانات', '⚠️');
+  }
+}
+
+async function loadReplays() {
+  setStatus('جاري تحميل الإعادات...', false, true);
+  try {
+    const data = await apiGet('/api/v1/replays');
+    const list = Array.isArray(data) ? data : (data.replays || data.events || data.data || []);
+    matchesEl.innerHTML = '';
+    if (!list.length) {
+      renderEmpty('لا توجد إعادات متاحة', '🎬');
+      setStatus('لا توجد إعادات مسجلة');
+      return;
+    }
+    list.forEach(m => matchesEl.appendChild(renderMatchCard(m, 'replay')));
+    setStatus(`🎬 ${list.length} إعادة متاحة`);
+    scheduleAutoRefresh(120000);
+  } catch (e) {
+    setStatus('❌ فشل تحميل الإعادات: ' + e.message, true);
+    renderEmpty('تعذر تحميل البيانات', '⚠️');
+  }
+}
+
+/* ===== Auto Refresh ===== */
+function scheduleAutoRefresh(ms) {
+  clearInterval(autoRefreshTimer);
+  autoRefreshTimer = setInterval(() => {
+    if (modal.classList.contains('hidden')) {
+      loadCurrentView(true);
+    }
+  }, ms);
+}
+
+/* ===== Open Match / Player ===== */
+async function openMatch(m, type = 'schedule') {
+  modalTitle.textContent = `${m.home || ''} vs ${m.away || ''}`;
+  modalChannels.innerHTML = '';
+  playerBox.innerHTML = `<div class="loading-spinner">جاري تحميل القنوات...</div>`;
+  modal.classList.remove('hidden');
+
+  try {
+    // For replays, fetch replay details; for matches, fetch event details
+    let detail;
+    if (type === 'replay') {
+      detail = await apiGet(`/api/v1/replays/${m.id}`);
+    } else {
+      detail = await apiGet(`/api/v1/events/${m.id}`);
+    }
+
+    const channels = detail.channels || m.channels || [];
+    const embedBase = detail.embed_url || (type === 'replay'
+      ? `${API_BASE}/embed/replay/${m.id}`
+      : `${API_BASE}/embed/match/${m.id}`);
+
+    // Build channel buttons
+    if (channels.length) {
+      channels.forEach((ch, idx) => {
+        const btn = document.createElement('button');
+        btn.className = 'channel-btn' + (idx === 0 ? ' active' : '');
+        btn.innerHTML = `${ch.country || '📡'} ${ch.name || 'قناة'} <small>${ch.quality || ''}</small>`;
+        btn.addEventListener('click', () => {
+          modalChannels.querySelectorAll('.channel-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          loadPlayer(embedBase, ch.id, type);
+        });
+        modalChannels.appendChild(btn);
+      });
+      // Load first channel
+      loadPlayer(embedBase, channels[0].id, type);
+    } else {
+      modalChannels.innerHTML = `<span style="color:var(--muted);font-size:13px">لا توجد قنوات متاحة لهذه المباراة</span>`;
+      playerBox.innerHTML = `<div class="loading-spinner">لا توجد قنوات</div>`;
+    }
+  } catch (e) {
+    modalChannels.innerHTML = '';
+    playerBox.innerHTML = `<div class="loading-spinner" style="color:var(--accent2)">❌ فشل تحميل المشغل: ${e.message}</div>`;
+  }
+}
+
+/* ===== Load Player iframe (with backup domain logic) ===== */
+function loadPlayer(embedBase, channelId, type) {
+  playerBox.innerHTML = `<div class="loading-spinner">جاري تحميل البث...</div>`;
+
+  // Build embed path
+  let path;
+  if (type === 'replay') {
+    path = `/embed/replay/${embedBase.split('/').pop()}`;
+  } else {
+    // embedBase = https://matchora.st/embed/match/2494178
+    const url = new URL(embedBase);
+    path = url.pathname;
+  }
+
+  // Add channel param
+  const finalPath = channelId ? `${path}?ch=${channelId}` : path;
+  currentEmbedPath = finalPath;
+
+  // Use backup domain logic: try matchora.st first, fallback to backups
+  const iframe = document.createElement('iframe');
+  iframe.src = API_BASE + finalPath;
+  iframe.width = '100%';
+  iframe.height = '100%';
+  iframe.setAttribute('frameborder', '0');
+  iframe.setAttribute('allowfullscreen', '');
+  iframe.setAttribute('allow', 'autoplay; fullscreen');
+  iframe.setAttribute('referrerpolicy', 'no-referrer');
+
+  iframe.onload = () => {
+    // Iframe loaded — clear spinner if still visible
+    const spinner = playerBox.querySelector('.loading-spinner');
+    if (spinner) spinner.remove();
+  };
+
+  iframe.onerror = () => {
+    // Fallback to backup host
+    const backup = BACKUP_HOSTS[1] || API_BASE;
+    iframe.src = backup + finalPath;
+  };
+
+  playerBox.innerHTML = '';
+  playerBox.appendChild(iframe);
+}
+
+/* ===== Close Modal ===== */
+function closeModal() {
+  modal.classList.add('hidden');
+  playerBox.innerHTML = '';
+  modalChannels.innerHTML = '';
+  currentEmbedPath = null;
+}
+
+/* ===== View Switching ===== */
+function loadCurrentView(silent = false) {
+  if (!silent) {
+    matchesEl.innerHTML = '';
+  }
+  switch (currentView) {
+    case 'live': return loadLive();
+    case 'schedule': return loadSchedule();
+    case 'watchable': return loadWatchable();
+    case 'replays': return loadReplays();
+  }
+}
+
+/* ===== Event Listeners ===== */
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    currentView = tab.dataset.view;
+    clearInterval(autoRefreshTimer);
+    loadCurrentView();
+  });
+});
+
+refreshBtn.addEventListener('click', () => {
+  refreshBtn.classList.add('spinning');
+  clearInterval(autoRefreshTimer);
+  loadCurrentView().finally(() => {
+    setTimeout(() => refreshBtn.classList.remove('spinning'), 600);
+  });
+});
+
+$('#closeModal').addEventListener('click', closeModal);
+modal.addEventListener('click', (e) => {
+  if (e.target === modal) closeModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
+});
+
+/* ===== Init ===== */
+loadLive();
+</script>
+</body>
+</html>
