@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>مباريات اليوم — بث مباشر</title>
+<title>مباريات كرة القدم — بث مباشر</title>
 <style>
 * { margin:0; padding:0; box-sizing:border-box; }
 
@@ -219,6 +219,7 @@ body {
 }
 .modal-copy-btn:hover { filter: brightness(1.1); }
 .modal-copy-btn.copied { background: #fff; color: #000; }
+.modal-copy-btn:disabled { opacity: .4; cursor: not-allowed; }
 
 .player-box {
   position: relative; width: 100%; padding-bottom: 56.25%;
@@ -284,7 +285,7 @@ body {
 
 <header class="header">
   <div class="container header-inner">
-    <a href="#" class="logo">⚽ MATCHORA<span>.LIVE</span></a>
+    <a href="#" class="logo">⚽ FOOTBALL<span>.LIVE</span></a>
     <nav class="tabs" id="tabs">
       <button class="tab active" data-view="live">🔴 مباشر الآن</button>
       <button class="tab" data-view="schedule">📅 مباريات اليوم</button>
@@ -341,10 +342,25 @@ const BACKUP_HOSTS = [
   'https://r5.zocatuc.cyou'
 ];
 
+/* ===== فلتر كرة القدم فقط ===== */
+// الـ API بيرجع الحقل "sport" — نقبل Soccer / Football / كرة القدم
+const FOOTBALL_SPORTS = ['soccer', 'football', 'كرة القدم', 'association football'];
+function isFootball(match) {
+  if (!match) return false;
+  const s = String(match.sport || '').trim().toLowerCase();
+  // لو الحقل مش موجود خالص، نعتبره مش كرة قدم (أو نقبله؟ — نرفضه للأمان)
+  if (!s) return false;
+  return FOOTBALL_SPORTS.some(k => s.includes(k));
+}
+function filterFootball(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter(isFootball);
+}
+
 /* ===== State ===== */
 let currentView = 'live';
 let autoRefreshTimer = null;
-let currentEmbedUrl = null;   // الرابط الكامل الحالي للبث
+let currentEmbedUrl = null;
 
 /* ===== DOM ===== */
 const $ = (sel) => document.querySelector(sel);
@@ -395,14 +411,13 @@ function showToast(msg, isError = false) {
   toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
 }
 
-/* ===== Copy Helper (يدعم الموبايل والـ HTTPS) ===== */
+/* ===== Copy Helper ===== */
 async function copyText(text, btnEl = null) {
   if (!text) { showToast('❌ لا يوجد رابط للنسخ', true); return false; }
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
     } else {
-      // Fallback للـ HTTP / المتصفحات القديمة
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
@@ -456,7 +471,6 @@ function renderMatchCard(m, type = 'schedule') {
   const minuteBadge = isLive && m.minute ? `<span class="badge-live">⏱ ${m.minute}'</span>` : '';
   const liveBadge = isLive ? `<span class="badge-live">● مباشر</span>` : minuteBadge;
 
-  // الرابط الذي سيتم نسخه من الكارت
   const embedUrl = type === 'replay'
     ? `${API_BASE}/embed/replay/${m.id}`
     : (m.embed_url || `${API_BASE}/embed/match/${m.id}`);
@@ -498,7 +512,6 @@ function renderMatchCard(m, type = 'schedule') {
     watchBtn.addEventListener('click', () => openMatch(m, type));
   }
 
-  // زرار النسخ على الكارت
   const copyBtn = card.querySelector('.copy-link-btn');
   copyBtn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -513,20 +526,27 @@ function renderEmpty(msg, icon = '📭') {
   matchesEl.innerHTML = `<div class="empty-state"><span class="icon">${icon}</span>${msg}</div>`;
 }
 
+/* ===== استخراج قائمة المباريات من استجابة الـ API ===== */
+function extractList(data) {
+  if (Array.isArray(data)) return data;
+  return data.events || data.matches || data.replays || data.data || [];
+}
+
 /* ===== Load Views ===== */
 async function loadLive() {
-  setStatus('جاري تحميل المباريات المباشرة...', false, true);
+  setStatus('جاري تحميل مباريات كرة القدم المباشرة...', false, true);
   try {
     const data = await apiGet('/api/v1/live');
-    const list = Array.isArray(data) ? data : (data.events || data.matches || data.data || []);
+    const all = extractList(data);
+    const list = filterFootball(all);
     matchesEl.innerHTML = '';
     if (!list.length) {
-      renderEmpty('لا توجد مباريات مباشرة الآن', '🔴');
-      setStatus('لا توجد مباريات مباشرة حالياً');
+      renderEmpty('لا توجد مباريات كرة قدم مباشرة الآن', '⚽');
+      setStatus(`لا توجد مباريات كرة قدم مباشرة حالياً (تم استبعاد ${all.length - list.length} رياضة أخرى)`);
       return;
     }
     list.forEach(m => matchesEl.appendChild(renderMatchCard(m, 'schedule')));
-    setStatus(`🔴 ${list.length} مباراة مباشرة الآن — يتم التحديث تلقائياً كل 30 ثانية`);
+    setStatus(`⚽ ${list.length} مباراة كرة قدم مباشرة — تحديث تلقائي كل 30 ثانية`);
     scheduleAutoRefresh(30000);
   } catch (e) {
     setStatus('❌ فشل تحميل المباريات المباشرة: ' + e.message, true);
@@ -535,18 +555,19 @@ async function loadLive() {
 }
 
 async function loadSchedule() {
-  setStatus('جاري تحميل جدول مباريات اليوم...', false, true);
+  setStatus('جاري تحميل جدول مباريات كرة القدم...', false, true);
   try {
     const data = await apiGet(`/api/v1/schedule?date=${todayISO()}`);
-    const list = Array.isArray(data) ? data : (data.events || data.matches || data.data || []);
+    const all = extractList(data);
+    const list = filterFootball(all);
     matchesEl.innerHTML = '';
     if (!list.length) {
-      renderEmpty('لا توجد مباريات اليوم', '📅');
-      setStatus('لا توجد مباريات في هذا اليوم');
+      renderEmpty('لا توجد مباريات كرة قدم اليوم', '⚽');
+      setStatus(`لا توجد مباريات كرة قدم اليوم (تم استبعاد ${all.length - list.length} رياضة أخرى)`);
       return;
     }
     list.forEach(m => matchesEl.appendChild(renderMatchCard(m, 'schedule')));
-    setStatus(`📅 ${list.length} مباراة اليوم`);
+    setStatus(`⚽ ${list.length} مباراة كرة قدم اليوم`);
     scheduleAutoRefresh(60000);
   } catch (e) {
     setStatus('❌ فشل تحميل الجدول: ' + e.message, true);
@@ -555,18 +576,19 @@ async function loadSchedule() {
 }
 
 async function loadWatchable() {
-  setStatus('جاري تحميل المباريات القابلة للمشاهدة...', false, true);
+  setStatus('جاري تحميل مباريات كرة القدم القابلة للمشاهدة...', false, true);
   try {
     const data = await apiGet('/api/v1/schedule?watchable=1');
-    const list = Array.isArray(data) ? data : (data.events || data.matches || data.data || []);
+    const all = extractList(data);
+    const list = filterFootball(all);
     matchesEl.innerHTML = '';
     if (!list.length) {
-      renderEmpty('لا توجد مباريات بقنوات متاحة', '📺');
-      setStatus('لا توجد مباريات قابلة للمشاهدة حالياً');
+      renderEmpty('لا توجد مباريات كرة قدم بقنوات متاحة', '⚽');
+      setStatus(`لا توجد مباريات كرة قدم قابلة للمشاهدة (تم استبعاد ${all.length - list.length} رياضة أخرى)`);
       return;
     }
     list.forEach(m => matchesEl.appendChild(renderMatchCard(m, 'schedule')));
-    setStatus(`📺 ${list.length} مباراة قابلة للمشاهدة`);
+    setStatus(`⚽ ${list.length} مباراة كرة قدم قابلة للمشاهدة`);
     scheduleAutoRefresh(60000);
   } catch (e) {
     setStatus('❌ فشل تحميل القائمة: ' + e.message, true);
@@ -575,18 +597,19 @@ async function loadWatchable() {
 }
 
 async function loadReplays() {
-  setStatus('جاري تحميل الإعادات...', false, true);
+  setStatus('جاري تحميل إعادات كرة القدم...', false, true);
   try {
     const data = await apiGet('/api/v1/replays');
-    const list = Array.isArray(data) ? data : (data.replays || data.events || data.data || []);
+    const all = extractList(data);
+    const list = filterFootball(all);
     matchesEl.innerHTML = '';
     if (!list.length) {
-      renderEmpty('لا توجد إعادات متاحة', '🎬');
-      setStatus('لا توجد إعادات مسجلة');
+      renderEmpty('لا توجد إعادات كرة قدم متاحة', '⚽');
+      setStatus(`لا توجد إعادات كرة قدم مسجلة (تم استبعاد ${all.length - list.length} رياضة أخرى)`);
       return;
     }
     list.forEach(m => matchesEl.appendChild(renderMatchCard(m, 'replay')));
-    setStatus(`🎬 ${list.length} إعادة متاحة`);
+    setStatus(`⚽ ${list.length} إعادة كرة قدم متاحة`);
     scheduleAutoRefresh(120000);
   } catch (e) {
     setStatus('❌ فشل تحميل الإعادات: ' + e.message, true);
@@ -665,9 +688,8 @@ function loadPlayer(embedBase, channelId, type) {
   }
 
   const finalPath = channelId ? `${path}?ch=${channelId}` : path;
-  currentEmbedUrl = API_BASE + finalPath;   // نحفظه عشان زرار النسخ
+  currentEmbedUrl = API_BASE + finalPath;
 
-  // تمكين زرار النسخ
   modalCopyBtn.disabled = false;
 
   const iframe = document.createElement('iframe');
@@ -739,7 +761,6 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeModal();
 });
 
-// ✨ زرار النسخ داخل نافذة المشغل
 modalCopyBtn.addEventListener('click', () => {
   copyText(currentEmbedUrl, modalCopyBtn);
 });
